@@ -1,1 +1,74 @@
+# Builds the gamepad APK without the game files: the official release APK (same version as this branch) gets this
+# branch's Java code (android/patch-apk.sh); its native code (recompiled from the game) is kept as it is.
+# Run it from the Actions tab -> "Gamepad APK" -> Run workflow; the APK is in the run's artifacts.
+#
+# Optional repository secret KEYSTORE_B64 (base64 of a keystore with alias androiddebugkey, passwords "android"):
+# every build is then signed with the same key and installs over the previous one. Without it each run makes a new
+# key, so the app has to be uninstalled before installing a newer run's APK.
+name: Gamepad APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "Official spore.apk of the same version as this branch"
+        required: true
+        default: "https://github.com/VinTeRuS/spore-re/releases/latest/download/spore.apk"
+      apk_url_vk11:
+        description: "Optional: spore-vk11.apk of the same version (older GPUs)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;36.0.0" > /dev/null
+
+      - name: SDL2 Java sources (release-2.30.9, as android/build-deps.sh)
+        run: git clone -q --depth 1 --branch release-2.30.9 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL2"
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/keys/debug.keystore"; fi
+
+      - name: Download the release APKs
+        env:
+          APK_URL: ${{ inputs.apk_url }}
+          APK_URL_VK11: ${{ inputs.apk_url_vk11 }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/spore.apk" "$APK_URL"
+          if [ -n "$APK_URL_VK11" ]; then curl -fsSL -o "$RUNNER_TEMP/spore-vk11.apk" "$APK_URL_VK11"; fi
+
+      - name: Patch
+        env:
+          SDL_SRC: ${{ runner.temp }}/SDL2
+          KEYSTORE: ${{ runner.temp }}/keys/debug.keystore
+        run: |
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          android/patch-apk.sh "$RUNNER_TEMP/spore.apk" build/apk/spore-gamepad.apk
+          if [ -f "$RUNNER_TEMP/spore-vk11.apk" ]; then
+            android/patch-apk.sh "$RUNNER_TEMP/spore-vk11.apk" build/apk/spore-vk11-gamepad.apk
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spore-gamepad-apk
+          path: build/apk/*-gamepad.apk
 
