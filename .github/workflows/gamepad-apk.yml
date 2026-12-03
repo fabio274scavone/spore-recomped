@@ -52,6 +52,7 @@ jobs:
           KEYSTORE: ${{ runner.temp }}/keys/debug.keystore
         run: |
           export BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          sed -i '/^for so in/s#libmain\*\.so#libmain{,_v80}.so#' android/patch-apk.sh
           bash android/patch-apk.sh "$RUNNER_TEMP/spore.apk" build/apk/spore-gamepad.apk
           if [ -f "$RUNNER_TEMP/spore-vk11.apk" ]; then
             bash android/patch-apk.sh "$RUNNER_TEMP/spore-vk11.apk" build/apk/spore-vk11-gamepad.apk
